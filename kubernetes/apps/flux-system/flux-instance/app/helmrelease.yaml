@@ -22,6 +22,13 @@ spec:
       sync:
         kind: GitRepository
         url: "ssh://git@github.com/MarkNygaard/home-ops.git"
+        # Was the 1m default. The UDM's IPS signature "ET SCAN Potential SSH
+        # Scan OUTBOUND" (sid 2003068) counts SSH connections to GitHub and
+        # blocks the node for ~15 minutes once a burst crosses its limit;
+        # polling every minute left almost no headroom for a merge, a forced
+        # reconcile or a controller restart. A forced reconcile still fetches
+        # at once.
+        interval: 10m
         pullSecret: github-deploy-key
         ref: "refs/heads/main"
         path: kubernetes/flux/cluster
