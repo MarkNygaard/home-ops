@@ -13,22 +13,67 @@ spec:
       recyclarr:
         annotations:
           reloader.stakater.com/auto: "true"
-        type: cronjob
-        cronjob:
-          schedule: "0 5 * * *"
-          successfulJobsHistory: 1
-          failedJobsHistory: 1
+        # Recyclarr 9 is a long-running server with its own schedule
+        # (settings.yml below); its CLI only talks to a running server, so the
+        # one-shot CronJob that ran `recyclarr sync` no longer works.
+        type: deployment
+        replicas: 1
+        strategy: Recreate
         containers:
           app:
             image:
               repository: ghcr.io/recyclarr/recyclarr
-              tag: 8.8.1@sha256:3e9c41b9ec29bbf65fe846864058730d321a21f7695d8c0d9437b73e34d50ad9
-            command: ["/bin/bash", "-c", "recyclarr state repair --adopt && recyclarr sync"]
+              tag: 9.0.0@sha256:4973d11b18b5ef09fb226f4161eecb16434ff7e6b43c56d50fceb52fb22c66c7
             envFrom:
               - secretRef:
+                  # SONARR_API_KEY, RADARR_API_KEY, and RECYCLARR_API_KEY: the
+                  # server refuses to start without the last one (32+ chars).
                   name: recyclarr-secret
             env:
+              # Also the schedule's time zone.
               TZ: Europe/Copenhagen
+              # The config dir is the read-only ConfigMap. With state and data
+              # both outside it, Recyclarr only reads from it.
+              RECYCLARR_CONFIG_DIR: /config
+              # State maps config to the Sonarr/Radarr resources Recyclarr
+              # created. Kept on an emptyDir, as before: v9 re-adopts existing
+              # resources by name, so losing it on a restart costs nothing,
+              # and a PVC would pin the pod to one node.
+              RECYCLARR_STATE_DIR: /state
+              # Regenerable: the cached TRaSH guides.
+              RECYCLARR_DATA_DIR: /data
+            probes:
+              # Management port: no API key needed.
+              liveness:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /livez
+                    port: &mgmt 7983
+                  periodSeconds: 30
+                  timeoutSeconds: 5
+                  failureThreshold: 5
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /readyz
+                    port: *mgmt
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+              startup:
+                # No port opens until the first guide download finishes.
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /livez
+                    port: *mgmt
+                  periodSeconds: 10
+                  failureThreshold: 36
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
@@ -37,29 +82,53 @@ spec:
               requests:
                 cpu: 10m
               limits:
-                memory: 128Mi
+                memory: 256Mi
     defaultPodOptions:
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+    service:
+      app:
+        ports:
+          http:
+            port: 7982
+          metrics:
+            port: *mgmt
     persistence:
       config:
-        type: emptyDir
-        globalMounts:
-          - path: /config
-      config-file:
         type: configMap
         name: recyclarr
         globalMounts:
-          - path: /config/recyclarr.yml
-            subPath: recyclarr.yml
+          - path: /config
             readOnly: true
-      tmp:
+      state:
         type: emptyDir
+        globalMounts:
+          - path: /state
+      data:
+        type: emptyDir
+        globalMounts:
+          - path: /data
+      tmp:
+        # Needed with a read-only root filesystem.
+        type: emptyDir
+        globalMounts:
+          - path: /tmp
     configMaps:
       config:
         data:
+          settings.yml: |
+            server:
+              schedule:
+                enabled: true
+                # Same time as the old CronJob, in TZ above.
+                cron: "0 5 * * *"
+              logging:
+                # The data dir is an emptyDir; the pod log is the record.
+                files: false
           recyclarr.yml: |
             sonarr:
               sonarr:
