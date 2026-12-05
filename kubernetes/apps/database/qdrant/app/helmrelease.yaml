@@ -15,7 +15,7 @@ spec:
           app:
             image:
               repository: docker.io/qdrant/qdrant
-              tag: v1.20.2
+              tag: v1.20.3
             env:
               TZ: Europe/Copenhagen
             probes:
