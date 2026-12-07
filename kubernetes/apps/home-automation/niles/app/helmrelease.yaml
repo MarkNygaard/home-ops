@@ -74,7 +74,7 @@ spec:
           chromium:
             image:
               repository: docker.io/chromedp/headless-shell
-              tag: 160.0.8195.7@sha256:5786bd0dbef8d7f64aa062b4ebd277a71271dd4413c70a8df5ae763057966e5b
+              tag: 161.0.8198.0@sha256:c63c2657b82b26c70d617ba2fa164a40e4105b63addf67a4e01d99ed845cea55
             # The bare binary, not the image's run.sh: that wraps Chromium in
             # socat and would publish DevTools on the pod's address instead of
             # loopback. Chromium itself binds 127.0.0.1 only.
